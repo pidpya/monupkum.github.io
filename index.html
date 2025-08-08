@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dasbor Monitoring Perkara</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Slate -->
+    <!-- Application Structure Plan: Aplikasi ini dirancang sebagai dasbor satu halaman (single-page dashboard) untuk memberikan gambaran menyeluruh dan akses cepat ke detail. Strukturnya terdiri dari: 1) Kartu Ringkasan (KPI) di bagian atas untuk data agregat penting. 2) Filter Interaktif dan Pencarian untuk eksplorasi data yang mudah. 3) Visualisasi Data (Grafik Donat) untuk melihat komposisi perkara. 4) Tabel Data Dinamis yang responsif untuk detail. 5) Modal untuk input data agar antarmuka utama tetap bersih. Struktur ini dipilih karena menyatukan semua fungsi (melihat, menganalisis, dan menambah data) dalam satu tampilan yang efisien dan berpusat pada pengguna, meningkatkan usabilitas dibandingkan dengan pendekatan multi-halaman. -->
+    <!-- Visualization & Content Choices: 1. Kartu Ringkasan (Inform): Menampilkan total perkara, terlambat, dan akan jatuh tempo. Menggunakan HTML/Tailwind. Interaksi: Update dinamis. Justifikasi: Memberikan wawasan cepat. 2. Grafik Donat (Compare/Inform): Memvisualisasikan distribusi jenis perkara. Menggunakan Chart.js (Canvas). Interaksi: Tooltip saat hover. Justifikasi: Memudahkan pemahaman komposisi data. 3. Tabel Data Interaktif (Organize): Menampilkan detail setiap perkara. Menggunakan HTML/Tailwind. Interaksi: Filter, pencarian, dan sortasi. Justifikasi: Menyediakan akses mendalam ke data mentah. 4. Modal Formulir (Input): Untuk menambah data baru. Menggunakan HTML/Tailwind. Justifikasi: Memisahkan fungsi input dari tampilan data utama untuk antarmuka yang lebih rapi. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.5);
+            transition: opacity 0.3s ease-in-out;
+        }
+        .modal-content {
+            transition: transform 0.3s ease-in-out;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+        .sortable:hover {
+            cursor: pointer;
+            background-color: #f1f5f9;
+        }
+        .sortable .sort-icon {
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .sortable:hover .sort-icon {
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+
+    <div id="app" class="p-4 sm:p-6 lg:p-8">
+        <header class="mb-8">
+            <h1 class="text-3xl font-bold text-slate-900">Dasbor Monitoring Perkara</h1>
+            <p class="text-slate-600 mt-1">Aplikasi untuk memantau status upaya hukum.</p>
+        </header>
+
+        <main>
+            <section id="summary-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="text-sm font-medium text-slate-500">Total Perkara</h3>
+                    <p id="total-perkara" class="text-3xl font-bold text-slate-900 mt-2">0</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="text-sm font-medium text-slate-500">Terkirim</h3>
+                    <p id="total-terkirim" class="text-3xl font-bold text-green-600 mt-2">0</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="text-sm font-medium text-slate-500">Segera Jatuh Tempo</h3>
+                    <p id="total-segera" class="text-3xl font-bold text-orange-500 mt-2">0</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="text-sm font-medium text-slate-500">Terlambat</h3>
+                    <p id="total-terlambat" class="text-3xl font-bold text-red-600 mt-2">0</p>
+                </div>
+            </section>
+
+            <section class="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
+                <div class="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                        <h2 class="text-xl font-bold text-slate-900">Daftar Perkara</h2>
+                        <button id="open-modal-btn" class="w-full sm:w-auto bg-slate-800 text-white font-semibold py-2 px-4 rounded-lg hover:bg-slate-700 transition-colors">
+                            + Tambah Perkara
+                        </button>
+                    </div>
+                    
+                    <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                        <input type="text" id="search-input" placeholder="Cari nomor perkara..." class="flex-grow w-full form-input px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-400 focus:border-slate-400">
+                        <select id="filter-jenis" class="w-full sm:w-48 form-select px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-400 focus:border-slate-400">
+                            <option value="">Semua Jenis</option>
+                            <option>Banding</option>
+                            <option>Kasasi</option>
+                            <option>Peninjauan Kembali</option>
+                            <option>Grasi</option>
+                        </select>
+                        <select id="filter-status" class="w-full sm:w-48 form-select px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-400 focus:border-slate-400">
+                            <option value="">Semua Status</option>
+                            <option>✅ Terkirim</option>
+                            <option>🟢 Aman</option>
+                            <option>🟠 Segera Kirim</option>
+                            <option>🔴 TERLAMBAT</option>
+                        </select>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-slate-200">
+                            <thead class="bg-slate-100">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider sortable" data-sort="nomorUrut">No. <span class="sort-icon">↕️</span></th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider sortable" data-sort="nomorPerkara">Nomor Perkara <span class="sort-icon">↕️</span></th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Pihak Pengaju</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Jenis Upaya</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider sortable" data-sort="tanggalPengajuan">Tgl Pengajuan <span class="sort-icon">↕️</span></th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider sortable" data-sort="tanggalKirimBerkas">Tgl Kirim Berkas <span class="sort-icon">↕️</span></th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider sortable" data-sort="batasWaktuKirim">Batas Waktu <span class="sort-icon">↕️</span></th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="perkara-table-body" class="bg-white divide-y divide-slate-200">
+                                <tr><td colspan="8" class="text-center p-8 text-slate-500">Tidak ada data untuk ditampilkan.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h2 class="text-xl font-bold text-slate-900 mb-4">Komposisi Perkara</h2>
+                    <div class="chart-container">
+                        <canvas id="jenisPerkaraChart"></canvas>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="modal" class="fixed inset-0 z-50 flex items-center justify-center hidden">
+        <div id="modal-backdrop" class="modal-backdrop fixed inset-0"></div>
+        <div id="modal-content" class="modal-content bg-white rounded-xl shadow-2xl w-full max-w-lg m-4 z-10 transform scale-95">
+            <div class="p-6 border-b border-slate-200 flex justify-between items-center">
+                <h2 class="text-xl font-bold">Tambah Perkara Baru</h2>
+                <button id="close-modal-btn" class="text-slate-500 hover:text-slate-800">&times;</button>
+            </div>
+            <form id="perkara-form" class="p-6 space-y-4">
+                <div>
+                    <label for="nomorPerkara" class="block text-sm font-medium text-slate-700">Nomor Perkara</label>
+                    <input type="text" id="nomorPerkara" name="nomorPerkara" required class="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-slate-500 focus:border-slate-500">
+                </div>
+                <div>
+                    <label for="pihakPengaju" class="block text-sm font-medium text-slate-700">Pihak Pengaju</label>
+                    <select id="pihakPengaju" name="pihakPengaju" required class="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-slate-500 focus:border-slate-500">
+                        <option>Penuntut Umum</option>
+                        <option>Terdakwa</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="jenisUpayaHukum" class="block text-sm font-medium text-slate-700">Jenis Upaya Hukum</label>
+                    <select id="jenisUpayaHukum" name="jenisUpayaHukum" required class="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-slate-500 focus:border-slate-500">
+                        <option>Banding</option>
+                        <option>Kasasi</option>
+                        <option>Peninjauan Kembali</option>
+                        <option>Grasi</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="tanggalPengajuan" class="block text-sm font-medium text-slate-700">Tanggal Pengajuan</label>
+                    <input type="date" id="tanggalPengajuan" name="tanggalPengajuan" required class="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-slate-500 focus:border-slate-500">
+                </div>
+                <div>
+                    <label for="tanggalKirimBerkas" class="block text-sm font-medium text-slate-700">Tanggal Kirim Berkas (Opsional)</label>
+                    <input type="date" id="tanggalKirimBerkas" name="tanggalKirimBerkas" class="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-slate-500 focus:border-slate-500">
+                </div>
+                <div class="flex justify-end pt-4">
+                    <button type="button" id="cancel-btn" class="bg-white py-2 px-4 border border-slate-300 rounded-md shadow-sm text-sm font-medium text-slate-700 hover:bg-slate-50 mr-3">Batal</button>
+                    <button type="submit" class="bg-slate-800 text-white font-semibold py-2 px-4 rounded-lg hover:bg-slate-700 transition-colors">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    let perkaraData = [
+        { nomorUrut: 1, nomorPerkara: '123/PID.B/2024/PN.JKT', pihakPengaju: 'Penuntut Umum', jenisUpayaHukum: 'Banding', tanggalPengajuan: '2025-07-20', tanggalKirimBerkas: null },
+        { nomorUrut: 2, nomorPerkara: '45/Pdt.G/2024/PN.BDG', pihakPengaju: 'Terdakwa', jenisUpayaHukum: 'Kasasi', tanggalPengajuan: '2025-07-01', tanggalKirimBerkas: '2025-07-25' },
+        { nomorUrut: 3, nomorPerkara: '789/PID.SUS/2024/PN.SBY', pihakPengaju: 'Penuntut Umum', jenisUpayaHukum: 'Peninjauan Kembali', tanggalPengajuan: '2025-06-15', tanggalKirimBerkas: null },
+        { nomorUrut: 4, nomorPerkara: '101/Pid.B/2023/PN.MKS', pihakPengaju: 'Terdakwa', jenisUpayaHukum: 'Grasi', tanggalPengajuan: '2025-08-01', tanggalKirimBerkas: null },
+        { nomorUrut: 5, nomorPerkara: '212/Pdt.P/2024/PN.MDN', pihakPengaju: 'Penuntut Umum', jenisUpayaHukum: 'Banding', tanggalPengajuan: '2025-08-05', tanggalKirimBerkas: null }
+    ];
+
+    const tableBody = document.getElementById('perkara-table-body');
+    const searchInput = document.getElementById('search-input');
+    const filterJenis = document.getElementById('filter-jenis');
+    const filterStatus = document.getElementById('filter-status');
+    const modal = document.getElementById('modal');
+    const openModalBtn = document.getElementById('open-modal-btn');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const perkaraForm = document.getElementById('perkara-form');
+    const modalBackdrop = document.getElementById('modal-backdrop');
+    const modalContent = document.getElementById('modal-content');
+
+    let sortState = { key: 'nomorUrut', asc: true };
+    let jenisPerkaraChart;
+
+    const formatDate = (dateString) => {
+        if (!dateString) return '';
+        const date = new Date(dateString);
+        return date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+    };
+
+    const calculateStatus = (perkara) => {
+        if (perkara.tanggalKirimBerkas) {
+            perkara.status = '✅ Terkirim';
+            perkara.batasWaktuKirim = null;
+            return perkara;
+        }
+
+        if (!perkara.tanggalPengajuan) {
+            perkara.status = '';
+            perkara.batasWaktuKirim = null;
+            return perkara;
+        }
+
+        const tglPengajuan = new Date(perkara.tanggalPengajuan);
+        let hariBatas;
+
+        switch (perkara.jenisUpayaHukum) {
+            case 'Banding':
+                hariBatas = 14;
+                break;
+            case 'Kasasi':
+            case 'Peninjauan Kembali':
+                hariBatas = 30;
+                break;
+            default:
+                perkara.status = '';
+                perkara.batasWaktuKirim = null;
+                return perkara;
+        }
+
+        const batasWaktu = new Date(tglPengajuan.getTime());
+        batasWaktu.setDate(tglPengajuan.getDate() + hariBatas);
+        perkara.batasWaktuKirim = batasWaktu.toISOString().split('T')[0];
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        batasWaktu.setHours(0, 0, 0, 0);
+
+        if (today > batasWaktu) {
+            perkara.status = '🔴 TERLAMBAT';
+        } else {
+            const sisaHari = Math.round((batasWaktu - today) / (1000 * 60 * 60 * 24));
+            if (sisaHari <= 3) {
+                perkara.status = `🟠 Segera Kirim`;
+            } else {
+                perkara.status = `🟢 Aman`;
+            }
+        }
+        return perkara;
+    };
+
+    const getStatusColor = (status) => {
+        if (status.startsWith('✅')) return 'text-green-700 bg-green-100';
+        if (status.startsWith('🟢')) return 'text-cyan-700 bg-cyan-100';
+        if (status.startsWith('🟠')) return 'text-orange-700 bg-orange-100';
+        if (status.startsWith('🔴')) return 'text-red-700 bg-red-100';
+        return 'text-slate-700 bg-slate-100';
+    };
+
+    const renderTable = (data) => {
+        tableBody.innerHTML = '';
+        if (data.length === 0) {
+            tableBody.innerHTML = `<tr><td colspan="8" class="text-center p-8 text-slate-500">Tidak ada data untuk ditampilkan.</td></tr>`;
+            return;
+        }
+
+        data.forEach(p => {
+            const row = document.createElement('tr');
+            row.className = 'hover:bg-slate-50';
+            const statusColor = getStatusColor(p.status);
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${p.nomorUrut}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">${p.nomorPerkara}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${p.pihakPengaju}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${p.jenisUpayaHukum}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${formatDate(p.tanggalPengajuan)}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${formatDate(p.tanggalKirimBerkas)}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${formatDate(p.batasWaktuKirim)}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${statusColor}">
+                        ${p.status}
+                    </span>
+                </td>
+            `;
+            tableBody.appendChild(row);
+        });
+    };
+
+    const updateSummary = (data) => {
+        document.getElementById('total-perkara').textContent = data.length;
+        document.getElementById('total-terkirim').textContent = data.filter(p => p.status.startsWith('✅')).length;
+        document.getElementById('total-segera').textContent = data.filter(p => p.status.startsWith('🟠')).length;
+        document.getElementById('total-terlambat').textContent = data.filter(p => p.status.startsWith('🔴')).length;
+    };
+
+    const updateChart = (data) => {
+        const ctx = document.getElementById('jenisPerkaraChart').getContext('2d');
+        const jenisCounts = data.reduce((acc, p) => {
+            acc[p.jenisUpayaHukum] = (acc[p.jenisUpayaHukum] || 0) + 1;
+            return acc;
+        }, {});
+
+        const labels = Object.keys(jenisCounts);
+        const values = Object.values(jenisCounts);
+        
+        const chartColors = {
+            'Banding': '#38bdf8', // light-blue-400
+            'Kasasi': '#fb923c', // orange-400
+            'Peninjauan Kembali': '#a78bfa', // violet-400
+            'Grasi': '#4ade80' // green-400
+        };
+        const backgroundColors = labels.map(label => chartColors[label] || '#94a3b8');
+
+
+        if (jenisPerkaraChart) {
+            jenisPerkaraChart.data.labels = labels;
+            jenisPerkaraChart.data.datasets[0].data = values;
+            jenisPerkaraChart.data.datasets[0].backgroundColor = backgroundColors;
+            jenisPerkaraChart.update();
+        } else {
+            jenisPerkaraChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: backgroundColors,
+                        borderColor: '#ffffff',
+                        borderWidth: 2,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                padding: 20,
+                                usePointStyle: true,
+                                pointStyle: 'circle'
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed !== null) {
+                                        label += context.parsed;
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    };
+    
+    const applyFiltersAndSort = () => {
+        const searchTerm = searchInput.value.toLowerCase();
+        const jenisValue = filterJenis.value;
+        const statusValue = filterStatus.value;
+
+        let filteredData = perkaraData
+            .map(calculateStatus)
+            .filter(p => {
+                const searchMatch = p.nomorPerkara.toLowerCase().includes(searchTerm);
+                const jenisMatch = !jenisValue || p.jenisUpayaHukum === jenisValue;
+                const statusMatch = !statusValue || p.status.startsWith(statusValue);
+                return searchMatch && jenisMatch && statusMatch;
+            });
+
+        filteredData.sort((a, b) => {
+            let valA = a[sortState.key];
+            let valB = b[sortState.key];
+            
+            if (typeof valA === 'string' && valA.match(/^\d{4}-\d{2}-\d{2}$/)) {
+                valA = new Date(valA);
+                valB = new Date(valB);
+            }
+
+            if (valA < valB) return sortState.asc ? -1 : 1;
+            if (valA > valB) return sortState.asc ? 1 : -1;
+            return 0;
+        });
+
+        renderTable(filteredData);
+        updateSummary(filteredData);
+        updateChart(filteredData);
+    };
+
+    const toggleModal = (show) => {
+        if (show) {
+            modal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            setTimeout(() => {
+                modalBackdrop.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+            }, 10);
+        } else {
+            modalBackdrop.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                document.body.style.overflow = '';
+            }, 300);
+        }
+    };
+
+    openModalBtn.addEventListener('click', () => {
+        perkaraForm.reset();
+        toggleModal(true);
+    });
+    closeModalBtn.addEventListener('click', () => toggleModal(false));
+    cancelBtn.addEventListener('click', () => toggleModal(false));
+    modalBackdrop.addEventListener('click', () => toggleModal(false));
+    
+    perkaraForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const formData = new FormData(perkaraForm);
+        const newPerkara = {
+            nomorUrut: perkaraData.length > 0 ? Math.max(...perkaraData.map(p => p.nomorUrut)) + 1 : 1,
+            nomorPerkara: formData.get('nomorPerkara'),
+            pihakPengaju: formData.get('pihakPengaju'),
+            jenisUpayaHukum: formData.get('jenisUpayaHukum'),
+            tanggalPengajuan: formData.get('tanggalPengajuan'),
+            tanggalKirimBerkas: formData.get('tanggalKirimBerkas') || null,
+        };
+        perkaraData.push(newPerkara);
+        applyFiltersAndSort();
+        toggleModal(false);
+    });
+
+    document.querySelectorAll('.sortable').forEach(header => {
+        header.addEventListener('click', () => {
+            const sortKey = header.dataset.sort;
+            if (sortState.key === sortKey) {
+                sortState.asc = !sortState.asc;
+            } else {
+                sortState.key = sortKey;
+                sortState.asc = true;
+            }
+            applyFiltersAndSort();
+        });
+    });
+
+    searchInput.addEventListener('input', applyFiltersAndSort);
+    filterJenis.addEventListener('change', applyFiltersAndSort);
+    filterStatus.addEventListener('change', applyFiltersAndSort);
+
+    applyFiltersAndSort();
+});
+</script>
+</body>
+</html>
+
